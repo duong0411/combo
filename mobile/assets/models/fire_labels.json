@@ -1,0 +1,27 @@
+{
+  "source": "fiacecson20/cctv-ai-fire-smoke",
+  "url": "https://huggingface.co/fiacecson20/cctv-ai-fire-smoke",
+  "task": "detect",
+  "input": 320,
+  "mean": [
+    0,
+    0,
+    0
+  ],
+  "std": [
+    255,
+    255,
+    255
+  ],
+  "output": "output0 [1, 6, 2100] = cx,cy,w,h + fire,smoke",
+  "labels": [
+    "fire",
+    "smoke"
+  ],
+  "vi": {
+    "fire": "Lửa",
+    "smoke": "Khói"
+  },
+  "conf_default": 0.35,
+  "nms_iou": 0.45
+}

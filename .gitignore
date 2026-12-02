@@ -1,0 +1,24 @@
+# Python / model export cache
+tools/_fire_export/
+__pycache__/
+*.pyc
+.venv/
+
+# Flutter / Android / iOS build artifacts
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/dist/
+mobile/android/.gradle/
+mobile/android/captures/
+mobile/android/gradlew
+mobile/android/gradlew.bat
+mobile/android/local.properties
+mobile/ios/Flutter/ephemeral/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/native/fire_ncnn/ios/ncnn.framework/
+mobile/native/fire_ncnn/ios/openmp.framework/
+*.iml
+.DS_Store
