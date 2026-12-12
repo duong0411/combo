@@ -37,6 +37,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   static const _prefSource = 'combo_video_source';
   static const _prefRtspUrl = 'combo_rtsp_url';
   static const _prefRtspTcp = 'combo_rtsp_tcp';
+  static const _prefFireAlarm = 'combo_fire_alarm_conf';
 
   _VideoSource _source = _VideoSource.phoneCamera;
 
@@ -79,6 +80,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   bool _triggerOnSmoke = false;
   bool _autoClearAfterCooldown = true;
   double _conf = 0.35;
+  double _fireAlarm = 0.50;
 
   int _fireStreak = 0;
   bool _alarmLatched = false;
@@ -125,6 +127,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
     final savedSrc = prefs.getString(_prefSource);
     final savedUrl = prefs.getString(_prefRtspUrl) ?? '';
     final savedTcp = prefs.getBool(_prefRtspTcp) ?? true;
+    final savedAlarm = prefs.getDouble(_prefFireAlarm);
     if (!mounted) return;
     setState(() {
       _source = savedSrc == 'rtsp'
@@ -132,6 +135,9 @@ class _FireCameraScreenState extends State<FireCameraScreen>
           : _VideoSource.phoneCamera;
       _rtspUrlCtrl.text = savedUrl;
       _rtspTcp = savedTcp;
+      if (savedAlarm != null) {
+        _fireAlarm = savedAlarm.clamp(0.30, 0.90).toDouble();
+      }
     });
   }
 
@@ -143,6 +149,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
     );
     await prefs.setString(_prefRtspUrl, _rtspUrlCtrl.text.trim());
     await prefs.setBool(_prefRtspTcp, _rtspTcp);
+    await prefs.setDouble(_prefFireAlarm, _fireAlarm);
   }
 
   @override
@@ -650,12 +657,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         ComboAlert.instance.playMobileAlarmFeedback();
       }
 
-      // Chống nhiễu: cần 2 frame liên tiếp hoặc tin cậy cao (>= 0.50) hoặc ảnh chụp
+      // Chống nhiễu: 2 khung liên tiếp, hoặc điểm lửa đạt ngưỡng báo, hoặc ảnh chụp
       final topFire = dets.where((d) => d.isFire || (_triggerOnSmoke && d.isSmoke)).fold<double>(
             0.0,
             (best, d) => d.score > best ? d.score : best,
           );
-      final shouldLatch = immediate || _fireStreak >= 2 || topFire >= 0.50;
+      final shouldLatch = immediate || _fireStreak >= 2 || topFire >= _fireAlarm;
 
       if (_autoTriggerGateway && shouldLatch && !_alarmLatched) {
         _alarmLatched = true;
@@ -1148,6 +1155,36 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                 ),
               ),
             ],
+          ),
+          const Text(
+            'Chỉ hiện khung khi điểm nhận diện đạt mức này.',
+            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+          ),
+          Row(
+            children: [
+              Text(
+                'Ngưỡng báo lửa: ${(_fireAlarm * 100).round()}%',
+                style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _fireAlarm,
+                  min: 0.30,
+                  max: 0.90,
+                  divisions: 12,
+                  activeColor: AppTheme.danger,
+                  label: '${(_fireAlarm * 100).round()}%',
+                  onChanged: (v) {
+                    setState(() => _fireAlarm = v);
+                    _savePrefs();
+                  },
+                ),
+              ),
+            ],
+          ),
+          const Text(
+            'Lửa đạt mức này thì bật còi ngay. Thấp hơn thì cần 2 khung hình liên tiếp.',
+            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
           ),
         ],
       ),
