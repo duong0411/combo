@@ -30,8 +30,8 @@ class FireCameraScreen extends StatefulWidget {
 
 class _FireCameraScreenState extends State<FireCameraScreen>
     with WidgetsBindingObserver {
-  static const _minInferGap = Duration(milliseconds: 220);
-  static const _rtspInferGap = Duration(milliseconds: 350);
+  static const _minInferGap = Duration(milliseconds: 40);
+  static const _rtspInferGap = Duration(milliseconds: 120);
   static const _autoClearDelay = Duration(seconds: 8);
   static const _prefSource = 'combo_video_source';
   static const _prefRtspUrl = 'combo_rtsp_url';
@@ -94,10 +94,10 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   DateTime? _lastInferAt;
   DateTime _lastStreamSample = DateTime.fromMillisecondsSinceEpoch(0);
 
-  // 0 = fire (đỏ), 1 = smoke (vàng) — khớp YOLOv8x
+  // 0 = smoke (vàng), 1 = fire (đỏ) — khớp YOLOv8n
   static const _palette = <Color>[
-    Color(0xFFFF3B30),
     Color(0xFFF59E0B),
+    Color(0xFFFF3B30),
   ];
 
   @override
@@ -1219,7 +1219,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                   ),
                   SwitchListTile.adaptive(
                     title: const Text('Nhận diện trên máy'),
-                    subtitle: const Text('YOLOv8x chạy ngay trên điện thoại'),
+                    subtitle: const Text('YOLOv8n chạy ngay trên điện thoại'),
                     value: _detectOn,
                     activeTrackColor: AppTheme.primary,
                     onChanged: _aiReady

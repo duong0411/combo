@@ -1,21 +1,22 @@
 {
-  "source": "SHOU-ISD/fire-and-smoke bestYOLOv8x",
-  "url": "https://huggingface.co/SHOU-ISD/fire-and-smoke",
+  "source": "rabahdev/fire-smoke-yolov8n",
+  "url": "https://huggingface.co/rabahdev/fire-smoke-yolov8n",
   "task": "detect",
-  "arch": "yolov8x",
+  "arch": "yolov8n",
   "quantize": "int8",
   "input": 640,
-  "params": 68154534,
+  "params": 3006038,
+  "gflops": 8.2,
   "mean": [0, 0, 0],
   "std": [255, 255, 255],
-  "output": "out0 [1, 6, 8400] = cx,cy,w,h + fire,smoke",
+  "output": "out0 [1, 6, 8400] = cx,cy,w,h + smoke,fire",
   "metrics": {
-    "map50": 0.89509,
-    "map50_95": 0.60206,
-    "precision": 0.90994,
-    "recall": 0.81697
+    "map50": 0.76498,
+    "map50_95": 0.4446,
+    "precision": 0.77529,
+    "recall": 0.69452
   },
-  "labels": ["fire", "smoke"],
+  "labels": ["smoke", "fire"],
   "vi": {
     "fire": "Lửa",
     "smoke": "Khói"

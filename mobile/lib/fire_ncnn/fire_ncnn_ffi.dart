@@ -50,7 +50,7 @@ class FireNcnn {
   FireNcnn._();
   static final FireNcnn instance = FireNcnn._();
 
-  static const labels = ['fire', 'smoke'];
+  static const labels = ['smoke', 'fire'];
   static const viLabels = {
     'fire': 'Lửa',
     'smoke': 'Khói',
@@ -111,7 +111,7 @@ class FireNcnn {
 
   Future<String> _prepareModels() async {
     final docs = await getApplicationSupportDirectory();
-    final out = Directory(p.join(docs.path, 'fire_ncnn_models_v3'));
+    final out = Directory(p.join(docs.path, 'fire_ncnn_models_v4'));
     if (!out.existsSync()) out.createSync(recursive: true);
     const files = ['fire.param', 'fire.bin', 'fire_labels.json'];
     for (final f in files) {

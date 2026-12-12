@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name             = 'fire_ncnn'
   s.version          = '1.0.0'
   s.summary          = 'Fire & Smoke NCNN FFI for SafeGuard Combo'
-  s.description      = 'C API fire_ncnn_* YOLOv8x fire/smoke detect via ncnn'
+  s.description      = 'C API fire_ncnn_* YOLOv8n fire/smoke detect via ncnn'
   s.homepage         = 'https://github.com/duong0411/combo'
   s.license          = { :type => 'MIT' }
   s.author           = { 'duong0411' => 'duong0411@users.noreply.github.com' }
