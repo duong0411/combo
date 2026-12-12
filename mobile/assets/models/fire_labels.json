@@ -1,23 +1,21 @@
 {
-  "source": "fiacecson20/cctv-ai-fire-smoke",
-  "url": "https://huggingface.co/fiacecson20/cctv-ai-fire-smoke",
+  "source": "SHOU-ISD/fire-and-smoke bestYOLOv8x",
+  "url": "https://huggingface.co/SHOU-ISD/fire-and-smoke",
   "task": "detect",
-  "input": 320,
-  "mean": [
-    0,
-    0,
-    0
-  ],
-  "std": [
-    255,
-    255,
-    255
-  ],
-  "output": "output0 [1, 6, 2100] = cx,cy,w,h + fire,smoke",
-  "labels": [
-    "fire",
-    "smoke"
-  ],
+  "arch": "yolov8x",
+  "quantize": "int8",
+  "input": 640,
+  "params": 68154534,
+  "mean": [0, 0, 0],
+  "std": [255, 255, 255],
+  "output": "out0 [1, 6, 8400] = cx,cy,w,h + fire,smoke",
+  "metrics": {
+    "map50": 0.89509,
+    "map50_95": 0.60206,
+    "precision": 0.90994,
+    "recall": 0.81697
+  },
+  "labels": ["fire", "smoke"],
   "vi": {
     "fire": "Lửa",
     "smoke": "Khói"

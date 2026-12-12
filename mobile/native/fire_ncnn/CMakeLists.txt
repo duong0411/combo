@@ -14,7 +14,7 @@ else()
   FetchContent_Declare(
     ncnn
     GIT_REPOSITORY https://github.com/Tencent/ncnn.git
-    GIT_TAG 20250916
+    GIT_TAG 20261020
     GIT_SHALLOW TRUE
   )
   set(NCNN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)

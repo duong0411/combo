@@ -21,14 +21,14 @@ FIRE_API int fire_ncnn_init(const char* param_path, const char* bin_path);
 FIRE_API void fire_ncnn_release(void);
 
 /**
- * Detect fire/smoke from RGBA8888 frame (letterbox 320).
- * out_dets: float[max_dets * 6], boxes in original image coords.
- * Returns number of detections (>=0) or negative on error.
+ * Detect fire/smoke from RGBA8888 frame (letterbox 640) and run NMS.
+ * out_dets: float[max_dets * 6] = x1,y1,x2,y2,score,class in source pixels.
+ * Returns number of detections after NMS (>=0) or negative on error.
  */
 FIRE_API int fire_ncnn_detect(const unsigned char* rgba, int width, int height,
                               float* out_dets, int max_dets, float conf_thresh);
 
-/** Expected network input size (320). */
+/** Expected network input size (640). */
 FIRE_API int fire_ncnn_input_size(void);
 
 #ifdef __cplusplus

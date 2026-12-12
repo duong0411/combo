@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name             = 'fire_ncnn'
   s.version          = '1.0.0'
   s.summary          = 'Fire & Smoke NCNN FFI for SafeGuard Combo'
-  s.description      = 'C API fire_ncnn_* YOLOv8n fire/smoke detect via ncnn'
+  s.description      = 'C API fire_ncnn_* YOLOv8x fire/smoke detect via ncnn'
   s.homepage         = 'https://github.com/duong0411/combo'
   s.license          = { :type => 'MIT' }
   s.author           = { 'duong0411' => 'duong0411@users.noreply.github.com' }
@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
     test -f Sources/fire_ncnn_api.h
     if [ ! -d "ncnn.framework" ] || [ ! -d "openmp.framework" ]; then
       echo "Downloading ncnn iOS frameworks..."
-      curl -fL --retry 3 -o ncnn-ios.zip "https://github.com/Tencent/ncnn/releases/download/20250916/ncnn-20250916-ios.zip"
+      curl -fL --retry 3 -o ncnn-ios.zip "https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-ios.zip"
       unzip -qo ncnn-ios.zip
       rm -f ncnn-ios.zip
     fi

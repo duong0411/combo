@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/alerts/combo_alert.dart';
+import '../core/theme/app_theme.dart';
 import '../services/mqtt_service.dart';
 import 'chip_id_screen.dart';
 import 'dashboard_screen.dart';
@@ -41,6 +42,9 @@ class _HomeShellState extends State<HomeShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
+        backgroundColor: AppTheme.bg,
+        indicatorColor: AppTheme.primary.withValues(alpha: 0.22),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(

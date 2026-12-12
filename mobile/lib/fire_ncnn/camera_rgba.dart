@@ -42,7 +42,7 @@ int cameraRotationDegrees(
 /// Convert [CameraImage] (YUV420 / BGRA8888) → upright RGBA8888, downscaled to ≤ [maxSide].
 RgbaFrame? cameraImageToRgba(
   CameraImage image, {
-  int maxSide = 320,
+  int maxSide = 640,
   int rotationDegrees = 0,
   bool mirrorHorizontal = false,
 }) {
@@ -107,7 +107,7 @@ RgbaFrame? bgraBufferToRgba(
   Uint8List bgra,
   int srcW,
   int srcH, {
-  int maxSide = 320,
+  int maxSide = 640,
 }) {
   if (srcW <= 0 || srcH <= 0 || bgra.isEmpty) return null;
   if (bgra.length < srcW * srcH * 4) return null;

@@ -111,7 +111,7 @@ class FireNcnn {
 
   Future<String> _prepareModels() async {
     final docs = await getApplicationSupportDirectory();
-    final out = Directory(p.join(docs.path, 'fire_ncnn_models_v1'));
+    final out = Directory(p.join(docs.path, 'fire_ncnn_models_v3'));
     if (!out.existsSync()) out.createSync(recursive: true);
     const files = ['fire.param', 'fire.bin', 'fire_labels.json'];
     for (final f in files) {
@@ -124,7 +124,8 @@ class FireNcnn {
     return out.path;
   }
 
-  /// RGBA8888 → detections (boxes in original pixel coords).
+  /// RGBA8888 → detections. NMS and letterbox undo run inside libfire_ncnn (C++).
+  /// Boxes are pixels of this RGBA frame.
   List<FireDetection>? detect(
     Uint8List rgba,
     int width,

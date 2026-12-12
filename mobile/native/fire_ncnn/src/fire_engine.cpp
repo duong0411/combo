@@ -18,7 +18,7 @@ namespace {
 
 std::mutex g_mu;
 ncnn::Net* g_net = nullptr;
-constexpr int kInput = 320;
+constexpr int kInput = 640;
 constexpr int kNumClasses = FIRE_NUM_CLASSES;
 constexpr float kNmsIou = 0.45f;
 
@@ -48,6 +48,26 @@ float iou(const Det& a, const Det& b) {
   return uni > 0.f ? inter / uni : 0.f;
 }
 
+float maybe_sigmoid(float s) {
+  if (s >= 0.f && s <= 1.f) return s;
+  return 1.f / (1.f + std::exp(-s));
+}
+
+void push_box(std::vector<Det>& dets, float conf, float pad_x, float pad_y,
+              float scale_x, float scale_y, int orig_w, int orig_h, float cx,
+              float cy, float bw, float bh, float score, int cls) {
+  if (!(bw > 1.f && bh > 1.f) || score < conf || cls < 0) return;
+  Det d;
+  d.x1 = clampf((cx - bw * 0.5f - pad_x) / scale_x, 0.f, float(orig_w - 1));
+  d.y1 = clampf((cy - bh * 0.5f - pad_y) / scale_y, 0.f, float(orig_h - 1));
+  d.x2 = clampf((cx + bw * 0.5f - pad_x) / scale_x, 0.f, float(orig_w - 1));
+  d.y2 = clampf((cy + bh * 0.5f - pad_y) / scale_y, 0.f, float(orig_h - 1));
+  d.score = score;
+  d.cls = cls;
+  if (d.x2 - d.x1 >= 2.f && d.y2 - d.y1 >= 2.f) dets.push_back(d);
+}
+
+// Greedy NMS, per class. Higher score wins.
 void nms_inplace(std::vector<Det>& dets, float iou_thr) {
   std::sort(dets.begin(), dets.end(),
             [](const Det& a, const Det& b) { return a.score > b.score; });
@@ -58,102 +78,75 @@ void nms_inplace(std::vector<Det>& dets, float iou_thr) {
     if (removed[i]) continue;
     kept.push_back(dets[i]);
     for (size_t j = i + 1; j < dets.size(); ++j) {
-      if (removed[j]) continue;
-      if (dets[i].cls != dets[j].cls) continue;
-      if (iou(dets[i], dets[j]) > iou_thr) removed[j] = 1;
+      if (removed[j] || dets[i].cls != dets[j].cls) continue;
+      if (iou(dets[i], dets[j]) >= iou_thr) removed[j] = 1;
     }
   }
   dets.swap(kept);
 }
 
-/** Ultralytics YOLOv8 output0: [1, 6, 2100] (0=fire, 1=smoke). */
+/** Ultralytics YOLOv8 output0: cx,cy,w,h + class scores. Layout may be
+ *  h=6,w=2100 (channel rows) or h=2100,w=6 (one detection per row). */
 void parse_output(const ncnn::Mat& out, float conf, float pad_x, float pad_y,
-                  float scale, int orig_w, int orig_h, std::vector<Det>& dets) {
-  int channels = 0;
-  int anchors = 0;
-  const float* base = nullptr;
-  int stride_ch = 0;
-
-  if (out.dims == 3 && out.c >= (4 + kNumClasses)) {
-    channels = out.c;
-    anchors = out.w * out.h;
-    base = out.channel(0);
-    stride_ch = anchors;
-  } else if (out.dims == 2 || (out.h >= (4 + kNumClasses) && out.w > 1)) {
-    channels = out.h;
-    anchors = out.w;
-    base = (const float*)out.data;
-    stride_ch = anchors;
-  } else if (out.w >= (4 + kNumClasses) && out.h > 1) {
-    channels = out.w;
-    anchors = out.h;
+                  float scale_x, float scale_y, int orig_w, int orig_h,
+                  std::vector<Det>& dets) {
+  const int need = 4 + kNumClasses;
+  if (out.dims == 3 && out.c >= need) {
+    const int anchors = out.w * std::max(1, out.h);
     for (int i = 0; i < anchors; ++i) {
-      const float* row = out.row(i);
       float best = 0.f;
       int best_c = -1;
       for (int c = 0; c < kNumClasses; ++c) {
-        const float s = row[4 + c];
+        const float s = maybe_sigmoid(out.channel(4 + c)[i]);
         if (s > best) {
           best = s;
           best_c = c;
         }
       }
-      if (best < conf || best_c < 0) continue;
-      const float cx = row[0];
-      const float cy = row[1];
-      const float bw = row[2];
-      const float bh = row[3];
-      Det d;
-      d.x1 = clampf((cx - bw * 0.5f - pad_x) / scale, 0.f, float(orig_w - 1));
-      d.y1 = clampf((cy - bh * 0.5f - pad_y) / scale, 0.f, float(orig_h - 1));
-      d.x2 = clampf((cx + bw * 0.5f - pad_x) / scale, 0.f, float(orig_w - 1));
-      d.y2 = clampf((cy + bh * 0.5f - pad_y) / scale, 0.f, float(orig_h - 1));
-      d.score = best;
-      d.cls = best_c;
-      if (d.x2 > d.x1 && d.y2 > d.y1) dets.push_back(d);
+      push_box(dets, conf, pad_x, pad_y, scale_x, scale_y, orig_w, orig_h,
+               out.channel(0)[i], out.channel(1)[i], out.channel(2)[i],
+               out.channel(3)[i], best, best_c);
     }
     return;
-  } else {
+  }
+  if (out.w < 2 || out.h < 2) return;
+
+  const bool row_per_det = (out.w == need && out.h > out.w) ||
+                           (out.w >= need && out.w < out.h && out.w <= 16);
+  if (row_per_det) {
+    const int anchors = out.h;
+    for (int i = 0; i < anchors; ++i) {
+      const float* row = out.row(i);
+      float best = 0.f;
+      int best_c = -1;
+      for (int c = 0; c < kNumClasses; ++c) {
+        const float s = maybe_sigmoid(row[4 + c]);
+        if (s > best) {
+          best = s;
+          best_c = c;
+        }
+      }
+      push_box(dets, conf, pad_x, pad_y, scale_x, scale_y, orig_w, orig_h,
+               row[0], row[1], row[2], row[3], best, best_c);
+    }
     return;
   }
 
-  if (channels < 4 + kNumClasses || anchors <= 0) return;
-
-  auto ch_ptr = [&](int c) -> const float* {
-    if (out.dims == 3 && out.c >= (4 + kNumClasses)) {
-      return out.channel(c);
-    }
-    return base + c * stride_ch;
-  };
-
-  const float* cx_p = ch_ptr(0);
-  const float* cy_p = ch_ptr(1);
-  const float* w_p = ch_ptr(2);
-  const float* h_p = ch_ptr(3);
-
+  const int anchors = out.w;
+  if (out.h < need || anchors <= 0) return;
   for (int i = 0; i < anchors; ++i) {
     float best = 0.f;
     int best_c = -1;
     for (int c = 0; c < kNumClasses; ++c) {
-      const float s = ch_ptr(4 + c)[i];
+      const float s = maybe_sigmoid(out.row(4 + c)[i]);
       if (s > best) {
         best = s;
         best_c = c;
       }
     }
-    if (best < conf || best_c < 0) continue;
-    const float cx = cx_p[i];
-    const float cy = cy_p[i];
-    const float bw = w_p[i];
-    const float bh = h_p[i];
-    Det d;
-    d.x1 = clampf((cx - bw * 0.5f - pad_x) / scale, 0.f, float(orig_w - 1));
-    d.y1 = clampf((cy - bh * 0.5f - pad_y) / scale, 0.f, float(orig_h - 1));
-    d.x2 = clampf((cx + bw * 0.5f - pad_x) / scale, 0.f, float(orig_w - 1));
-    d.y2 = clampf((cy + bh * 0.5f - pad_y) / scale, 0.f, float(orig_h - 1));
-    d.score = best;
-    d.cls = best_c;
-    if (d.x2 > d.x1 && d.y2 > d.y1) dets.push_back(d);
+    push_box(dets, conf, pad_x, pad_y, scale_x, scale_y, orig_w, orig_h,
+             out.row(0)[i], out.row(1)[i], out.row(2)[i], out.row(3)[i], best,
+             best_c);
   }
 }
 
@@ -168,6 +161,7 @@ extern "C" int fire_ncnn_init(const char* param_path, const char* bin_path) {
   if (!param_path || !bin_path) return -1;
   g_net = new ncnn::Net();
   g_net->opt.use_vulkan_compute = false;
+  g_net->opt.use_int8_inference = true;
   g_net->opt.num_threads = 2;
   if (g_net->load_param(param_path) != 0) {
     delete g_net;
@@ -200,19 +194,22 @@ extern "C" int fire_ncnn_detect(const unsigned char* rgba, int width, int height
     return -1;
   if (conf_thresh <= 0.f) conf_thresh = 0.35f;
 
-  // Letterbox keep aspect -> 320x320
+  // Letterbox keep aspect -> 640x640. Inverse uses the same integer pad.
   const float scale =
       std::min(float(kInput) / float(width), float(kInput) / float(height));
   const int new_w = std::max(1, int(std::round(width * scale)));
   const int new_h = std::max(1, int(std::round(height * scale)));
-  const float pad_x = (kInput - new_w) * 0.5f;
-  const float pad_y = (kInput - new_h) * 0.5f;
+  const int pad_left = (kInput - new_w) / 2;
+  const int pad_top = (kInput - new_h) / 2;
+  const int pad_right = kInput - new_w - pad_left;
+  const int pad_bottom = kInput - new_h - pad_top;
+  const float scale_x = float(new_w) / float(width);
+  const float scale_y = float(new_h) / float(height);
 
   ncnn::Mat in = ncnn::Mat::from_pixels_resize(
       rgba, ncnn::Mat::PIXEL_RGBA2RGB, width, height, new_w, new_h);
   ncnn::Mat in_pad;
-  ncnn::copy_make_border(in, in_pad, int(pad_y), kInput - new_h - int(pad_y),
-                         int(pad_x), kInput - new_w - int(pad_x),
+  ncnn::copy_make_border(in, in_pad, pad_top, pad_bottom, pad_left, pad_right,
                          ncnn::BORDER_CONSTANT, 114.f);
   in_pad.substract_mean_normalize(kMean, kNorm);
 
@@ -230,7 +227,8 @@ extern "C" int fire_ncnn_detect(const unsigned char* rgba, int width, int height
 
   std::vector<Det> dets;
   dets.reserve(64);
-  parse_output(out, conf_thresh, pad_x, pad_y, scale, width, height, dets);
+  parse_output(out, conf_thresh, float(pad_left), float(pad_top), scale_x,
+               scale_y, width, height, dets);
   nms_inplace(dets, kNmsIou);
 
   const int n = std::min(max_dets, static_cast<int>(dets.size()));

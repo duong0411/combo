@@ -5,7 +5,7 @@ import 'package:image/image.dart' as img;
 /// Decode JPEG bytes (baking EXIF orientation) → RGBA8888 + size for ncnn.
 ({Uint8List rgba, int width, int height})? jpegToRgba(
   Uint8List jpeg, {
-  int maxSide = 320,
+  int maxSide = 640,
 }) {
   final decoded = img.decodeJpg(jpeg);
   if (decoded == null) return null;

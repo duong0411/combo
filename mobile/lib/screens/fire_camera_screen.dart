@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
@@ -37,7 +36,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   static const _prefSource = 'combo_video_source';
   static const _prefRtspUrl = 'combo_rtsp_url';
   static const _prefRtspTcp = 'combo_rtsp_tcp';
-  static const _prefFireAlarm = 'combo_fire_alarm_conf';
+  static const _prefConf = 'combo_fire_conf';
 
   _VideoSource _source = _VideoSource.phoneCamera;
 
@@ -80,7 +79,6 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   bool _triggerOnSmoke = false;
   bool _autoClearAfterCooldown = true;
   double _conf = 0.35;
-  double _fireAlarm = 0.50;
 
   int _fireStreak = 0;
   bool _alarmLatched = false;
@@ -96,7 +94,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   DateTime? _lastInferAt;
   DateTime _lastStreamSample = DateTime.fromMillisecondsSinceEpoch(0);
 
-  // 0 = fire (đỏ cam rực), 1 = smoke (vàng xám)
+  // 0 = fire (đỏ), 1 = smoke (vàng) — khớp YOLOv8x
   static const _palette = <Color>[
     Color(0xFFFF3B30),
     Color(0xFFF59E0B),
@@ -127,7 +125,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
     final savedSrc = prefs.getString(_prefSource);
     final savedUrl = prefs.getString(_prefRtspUrl) ?? '';
     final savedTcp = prefs.getBool(_prefRtspTcp) ?? true;
-    final savedAlarm = prefs.getDouble(_prefFireAlarm);
+    final savedConf = prefs.getDouble(_prefConf);
     if (!mounted) return;
     setState(() {
       _source = savedSrc == 'rtsp'
@@ -135,8 +133,8 @@ class _FireCameraScreenState extends State<FireCameraScreen>
           : _VideoSource.phoneCamera;
       _rtspUrlCtrl.text = savedUrl;
       _rtspTcp = savedTcp;
-      if (savedAlarm != null) {
-        _fireAlarm = savedAlarm.clamp(0.30, 0.90).toDouble();
+      if (savedConf != null) {
+        _conf = savedConf.clamp(0.20, 0.80).toDouble();
       }
     });
   }
@@ -149,7 +147,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
     );
     await prefs.setString(_prefRtspUrl, _rtspUrlCtrl.text.trim());
     await prefs.setBool(_prefRtspTcp, _rtspTcp);
-    await prefs.setDouble(_prefFireAlarm, _fireAlarm);
+    await prefs.setDouble(_prefConf, _conf);
   }
 
   @override
@@ -384,7 +382,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       final isFront = cam.description.lensDirection == CameraLensDirection.front;
       final frame = cameraImageToRgba(
         image,
-        maxSide: 320,
+        maxSide: 640,
         rotationDegrees: rot,
         mirrorHorizontal: isFront,
       );
@@ -589,13 +587,13 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       if (w > 0 && h > 0) {
         final rawBgra = await player.screenshot(format: null);
         if (rawBgra != null) {
-          frame = bgraBufferToRgba(rawBgra, w, h, maxSide: 320);
+          frame = bgraBufferToRgba(rawBgra, w, h, maxSide: 640);
         }
       }
       if (frame == null) {
         final jpg = await player.screenshot(format: 'image/jpeg');
         if (jpg != null) {
-          final decoded = jpegToRgba(jpg, maxSide: 320);
+          final decoded = jpegToRgba(jpg, maxSide: 640);
           if (decoded != null) {
             frame = RgbaFrame(decoded.rgba, decoded.width, decoded.height);
           }
@@ -662,7 +660,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
             0.0,
             (best, d) => d.score > best ? d.score : best,
           );
-      final shouldLatch = immediate || _fireStreak >= 2 || topFire >= _fireAlarm;
+      final shouldLatch = immediate || _fireStreak >= 2 || topFire >= _conf;
 
       if (_autoTriggerGateway && shouldLatch && !_alarmLatched) {
         _alarmLatched = true;
@@ -723,7 +721,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         if (mounted) setState(() => _aiError = 'Không chụp được frame hiện tại');
         return;
       }
-      final decoded = jpegToRgba(jpegBytes, maxSide: 320);
+      final decoded = jpegToRgba(jpegBytes, maxSide: 640);
       if (decoded == null) {
         if (mounted) setState(() => _aiError = 'Không giải mã được ảnh chụp');
         return;
@@ -809,387 +807,458 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         cam.description.lensDirection == CameraLensDirection.back;
     final isPhone = _source == _VideoSource.phoneCamera;
     final canSnap = isPhone ? camReady : _rtspPlaying;
-    final timeFmt = DateFormat('HH:mm:ss');
-
     final fireCount = _dets.where((d) => d.isFire).length;
     final smokeCount = _dets.where((d) => d.isSmoke).length;
     final gatewayAlarmOn = mqtt.state.camfireAlert || _alarmLatched;
+    final alarm = gatewayAlarmOn || fireCount > 0;
+    final errorText = isPhone ? _camError : _rtspError;
 
-    final isPortrait =
-        MediaQuery.of(context).orientation == Orientation.portrait;
-    double previewAspect = isPhone ? 3 / 4 : 16 / 9;
-    if (_frozenJpeg != null && _frameW > 0 && _frameH > 0) {
-      previewAspect = _frameW / _frameH;
-    } else if (isPhone && camReady && cam.value.aspectRatio > 0) {
-      previewAspect =
-          isPortrait ? (1 / cam.value.aspectRatio) : cam.value.aspectRatio;
-    } else if (!isPhone && _rtspVideoW > 0 && _rtspVideoH > 0) {
-      previewAspect = _rtspVideoW / _rtspVideoH;
+    var headline = 'Đang theo dõi';
+    var headlineColor = AppTheme.ok;
+    if (_frozenJpeg != null) {
+      headline = 'Ảnh đã chụp';
+      headlineColor = AppTheme.info;
+    } else if (!isPhone && _rtspBuffering) {
+      headline = 'Đang đệm hình';
+      headlineColor = AppTheme.warn;
+    } else if (!_aiReady) {
+      headline = 'Đang nạp mô hình';
+      headlineColor = AppTheme.warn;
+    } else if (!mqtt.isConnected) {
+      headline = 'Mất kết nối thiết bị';
+      headlineColor = AppTheme.warn;
+    }
+    if (fireCount > 0) {
+      headline = fireCount == 1 ? 'Thấy lửa' : 'Thấy lửa · $fireCount';
+      headlineColor = AppTheme.danger;
+    } else if (smokeCount > 0) {
+      headline = smokeCount == 1 ? 'Thấy khói' : 'Thấy khói · $smokeCount';
+      headlineColor = AppTheme.warn;
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Camera AI Nhận diện Lửa'),
-        actions: [
-          if (isPhone && camReady && isBack)
-            IconButton(
-              tooltip: _torchOn ? 'Tắt đèn flash' : 'Bật đèn flash',
-              onPressed: _toggleTorch,
-              icon: Icon(
-                _torchOn ? Icons.flash_on : Icons.flash_off_outlined,
-              ),
-            ),
-          if (isPhone && _cameras.length > 1)
-            IconButton(
-              tooltip: 'Đổi camera trước/sau',
-              onPressed: _initializingCam ? null : _switchPhoneLens,
-              icon: const Icon(Icons.cameraswitch_outlined),
-            ),
-          if (_frozenJpeg == null)
-            IconButton(
-              tooltip: 'Chụp ảnh phân tích',
-              onPressed: canSnap ? _snapAndDetect : null,
-              icon: const Icon(Icons.camera_alt_outlined),
-            )
-          else
-            IconButton(
-              tooltip: 'Quay trực tiếp',
-              onPressed: _resumeLive,
-              icon: const Icon(Icons.play_arrow_rounded),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-        children: [
-          // Banner cảnh báo lửa đang kêu còi & bật LED
-          if (gatewayAlarmOn || fireCount > 0)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.danger.withValues(alpha: 0.20),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.danger, width: 1.6),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      backgroundColor: const Color(0xFF07090C),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 2),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.local_fire_department_rounded,
-                        color: AppTheme.danger,
-                        size: 28,
+                  const Expanded(
+                    child: Text(
+                      'Nhận diện lửa',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          gatewayAlarmOn
-                              ? 'PHÁT HIỆN LỬA — CÒI ĐANG KÊU & LED ĐANG SÁNG!'
-                              : 'PHÁT HIỆN LỬA ($fireCount vùng)',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (gatewayAlarmOn) ...[
-                    const SizedBox(height: 10),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.surface,
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: _clearGatewayAlarm,
-                      icon: const Icon(Icons.volume_off_rounded),
-                      label: const Text('TẮT CÒI & LED GATEWAY (Camfire=0)'),
                     ),
-                  ],
+                  ),
+                  if (isPhone && camReady && isBack)
+                    IconButton(
+                      tooltip: _torchOn ? 'Tắt đèn' : 'Bật đèn',
+                      onPressed: _toggleTorch,
+                      icon: Icon(
+                        _torchOn
+                            ? Icons.flash_on_rounded
+                            : Icons.flash_off_outlined,
+                      ),
+                    ),
+                  if (isPhone && _cameras.length > 1)
+                    IconButton(
+                      tooltip: 'Đổi camera',
+                      onPressed: _initializingCam ? null : _switchPhoneLens,
+                      icon: const Icon(Icons.cameraswitch_outlined),
+                    ),
+                  IconButton(
+                    tooltip: 'Cài đặt',
+                    onPressed: _openSettings,
+                    icon: const Icon(Icons.tune_rounded),
+                  ),
                 ],
               ),
             ),
-
-          SegmentedButton<_VideoSource>(
-            segments: const [
-              ButtonSegment(
-                value: _VideoSource.phoneCamera,
-                icon: Icon(Icons.smartphone_outlined),
-                label: Text('Camera điện thoại'),
-              ),
-              ButtonSegment(
-                value: _VideoSource.rtsp,
-                icon: Icon(Icons.cast_connected_outlined),
-                label: Text('Link RTSP'),
-              ),
-            ],
-            selected: {_source},
-            onSelectionChanged: (sel) => _switchSource(sel.first),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _chip(mqtt.isConnected ? 'MQTT OK' : 'MQTT mất', mqtt.isConnected),
-              if (isPhone)
-                _chip(
-                  camReady ? 'Camera ĐT sẵn sàng' : 'Đang mở camera…',
-                  camReady,
-                )
-              else
-                _chip(
-                  _rtspPlaying
-                      ? (_rtspBuffering ? 'RTSP đang đệm…' : 'RTSP đang phát')
-                      : (_rtspConnecting ? 'Đang kết nối RTSP…' : 'RTSP chưa phát'),
-                  _rtspPlaying,
-                ),
-              _chip(_aiReady ? 'NCNN Lửa sẵn sàng' : 'Đang nạp NCNN…', _aiReady),
-              if (fireCount > 0) _chip('LỬA: $fireCount', false),
-              if (smokeCount > 0) _chip('Khói: $smokeCount', false),
-            ],
-          ),
-
-          if (!isPhone) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _rtspUrlCtrl,
-                    keyboardType: TextInputType.url,
-                    textInputAction: TextInputAction.go,
-                    onSubmitted: (_) => _connectRtsp(),
-                    decoration: const InputDecoration(
-                      labelText: 'Link RTSP',
-                      hintText: 'rtsp://user:pass@192.168.1.50:554/stream1',
-                      isDense: true,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: alarm ? AppTheme.danger : AppTheme.border,
+                      width: alarm ? 1.6 : 1,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _rtspPlaying || _rtspConnecting
-                      ? () => _stopRtsp(keepUserIntent: false)
-                      : _connectRtsp,
-                  child: Text(
-                    _rtspPlaying || _rtspConnecting ? 'Dừng' : 'Phát',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                FilterChip(
-                  label: const Text('RTSP over TCP (khuyên dùng Wi-Fi)'),
-                  selected: _rtspTcp,
-                  onSelected: (v) async {
-                    setState(() => _rtspTcp = v);
-                    await _savePrefs();
-                  },
-                ),
-              ],
-            ),
-          ],
-
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: previewAspect,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFF0A0D12),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: fireCount > 0 ? AppTheme.danger : AppTheme.border,
-                  width: fireCount > 0 ? 2 : 1,
-                ),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: _buildViewport(isPhone, cam, camReady),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _frozenJpeg == null
-                      ? (canSnap ? _snapAndDetect : null)
-                      : _resumeLive,
-                  icon: Icon(
-                    _frozenJpeg == null
-                        ? Icons.camera_alt_outlined
-                        : Icons.videocam_outlined,
-                  ),
-                  label: Text(
-                    _frozenJpeg == null
-                        ? 'Chụp 1 ảnh kiểm tra lửa'
-                        : 'Tiếp tục camera trực tiếp',
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 8),
-          if (isPhone && _camError != null)
-            Text(_camError!,
-                style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-          if (!isPhone && _rtspError != null)
-            Text(_rtspError!,
-                style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-          if (_aiError != null)
-            Text(_aiError!,
-                style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-
-          if (_frameW > 0 && _frameH > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 6),
-              child: Text(
-                '$_frameW×$_frameH · ${_lastInferMs}ms · frame #$_framesProcessed'
-                '${_lastInferAt != null ? ' · ${timeFmt.format(_lastInferAt!)}' : ''}'
-                '${_dets.isNotEmpty ? ' · ${_dets.length} phát hiện' : ''}',
-                style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
-              ),
-            ),
-
-          if (_dets.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            ..._dets.take(6).map((d) {
-              final color = _palette[d.classIndex % _palette.length];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${d.viLabel} · ${(d.score * 100).toStringAsFixed(0)}%',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(23),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const ColoredBox(color: Color(0xFF0A0D12)),
+                        _buildViewport(isPhone, cam, camReady),
+                        Positioned(
+                          top: 12,
+                          left: 12,
+                          child: _statusPill(headline, headlineColor),
                         ),
-                      ),
+                        if (errorText != null || _aiError != null)
+                          Positioned(
+                            top: 52,
+                            left: 12,
+                            right: 12,
+                            child: _errorBanner(errorText ?? _aiError!),
+                          ),
+                        if (alarm)
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            bottom: 12,
+                            child: _alarmCard(gatewayAlarmOn, fireCount),
+                          ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              );
-            }),
+              ),
+            ),
+            _dock(isPhone: isPhone, canSnap: canSnap),
           ],
+        ),
+      ),
+    );
+  }
 
-          const Divider(height: 24),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Nhận diện lửa AI NCNN on-device'),
-            subtitle: const Text(
-              'YOLOv8n Fire/Smoke (320×320 NCNN) trực tiếp trên điện thoại',
-              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+  Widget _statusPill(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.85)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
             ),
-            value: _detectOn,
-            activeTrackColor: AppTheme.primary,
-            onChanged: _aiReady
-                ? (v) => setState(() {
-                      _detectOn = v;
-                      if (!v) _dets = const [];
-                    })
-                : null,
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Tự bật còi & LED Gateway khi thấy lửa'),
-            subtitle: const Text(
-              'Gửi MQTT "1" → topic Camfire (GPIO13 còi + GPIO25 LED)',
-              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
-            value: _autoTriggerGateway,
-            activeTrackColor: AppTheme.danger,
-            onChanged: (v) => setState(() => _autoTriggerGateway = v),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Tự tắt còi sau 8 giây hết lửa'),
-            subtitle: const Text(
-              'Gửi "0" lên Camfire khi không còn thấy lửa trong 8 giây',
-              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
-            value: _autoClearAfterCooldown,
-            activeTrackColor: AppTheme.ok,
-            onChanged: (v) => setState(() => _autoClearAfterCooldown = v),
-          ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Báo động cả khi phát hiện Khói'),
-            value: _triggerOnSmoke,
-            activeTrackColor: AppTheme.warn,
-            onChanged: (v) => setState(() => _triggerOnSmoke = v),
-          ),
-          Row(
-            children: [
-              Text(
-                'Ngưỡng tin cậy: ${(_conf * 100).round()}%',
-                style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
-              ),
-              Expanded(
-                child: Slider(
-                  value: _conf,
-                  min: 0.20,
-                  max: 0.80,
-                  divisions: 12,
-                  activeColor: AppTheme.primary,
-                  label: '${(_conf * 100).round()}%',
-                  onChanged: (v) => setState(() => _conf = v),
-                ),
-              ),
-            ],
-          ),
-          const Text(
-            'Chỉ hiện khung khi điểm nhận diện đạt mức này.',
-            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-          ),
-          Row(
-            children: [
-              Text(
-                'Ngưỡng báo lửa: ${(_fireAlarm * 100).round()}%',
-                style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
-              ),
-              Expanded(
-                child: Slider(
-                  value: _fireAlarm,
-                  min: 0.30,
-                  max: 0.90,
-                  divisions: 12,
-                  activeColor: AppTheme.danger,
-                  label: '${(_fireAlarm * 100).round()}%',
-                  onChanged: (v) {
-                    setState(() => _fireAlarm = v);
-                    _savePrefs();
-                  },
-                ),
-              ),
-            ],
-          ),
-          const Text(
-            'Lửa đạt mức này thì bật còi ngay. Thấp hơn thì cần 2 khung hình liên tiếp.',
-            style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
           ),
         ],
       ),
     );
   }
+
+  Widget _alarmCard(bool gatewayOn, int fireCount) {
+    return Material(
+      color: AppTheme.danger,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        child: Row(
+          children: [
+            const Icon(Icons.local_fire_department_rounded, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                gatewayOn
+                    ? 'Còi đang kêu'
+                    : (fireCount == 1 ? 'Thấy lửa' : 'Thấy lửa · $fireCount'),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            if (gatewayOn)
+              TextButton(
+                onPressed: _clearGatewayAlarm,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('Tắt còi'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorBanner(String message) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text(
+          message,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+        ),
+      ),
+    );
+  }
+
+  Widget _dock({required bool isPhone, required bool canSnap}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppTheme.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _sourceToggle()),
+                  const SizedBox(width: 12),
+                  _shutter(canSnap),
+                ],
+              ),
+              if (!isPhone) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _rtspUrlCtrl,
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.go,
+                        onSubmitted: (_) => _connectRtsp(),
+                        decoration: const InputDecoration(
+                          labelText: 'Link RTSP',
+                          hintText: 'rtsp://192.168.1.50:554/stream',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _rtspPlaying || _rtspConnecting
+                          ? () => _stopRtsp(keepUserIntent: false)
+                          : _connectRtsp,
+                      child: Text(
+                        _rtspPlaying || _rtspConnecting ? 'Dừng' : 'Phát',
+                      ),
+                    ),
+                  ],
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilterChip(
+                    label: const Text('Ưu tiên TCP'),
+                    selected: _rtspTcp,
+                    onSelected: (v) async {
+                      setState(() => _rtspTcp = v);
+                      await _savePrefs();
+                    },
+                  ),
+                ),
+              ],
+              Row(
+                children: [
+                  Text(
+                    'Ngưỡng ${(_conf * 100).round()}%',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: _conf,
+                      min: 0.20,
+                      max: 0.80,
+                      divisions: 12,
+                      activeColor: AppTheme.primary,
+                      label: '${(_conf * 100).round()}%',
+                      onChanged: (v) {
+                        setState(() => _conf = v);
+                        _savePrefs();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sourceToggle() {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          _sourceChip(_VideoSource.phoneCamera, 'Điện thoại'),
+          _sourceChip(_VideoSource.rtsp, 'RTSP'),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceChip(_VideoSource source, String label) {
+    final selected = _source == source;
+    return Expanded(
+      child: Material(
+        color: selected
+            ? AppTheme.primary.withValues(alpha: 0.2)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: selected ? null : () => _switchSource(source),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: selected ? AppTheme.primary : AppTheme.textMuted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _shutter(bool canSnap) {
+    final frozen = _frozenJpeg != null;
+    final enabled = frozen || canSnap;
+    return Material(
+      color: enabled ? AppTheme.primary : AppTheme.surfaceAlt,
+      shape: const CircleBorder(),
+      elevation: enabled ? 2 : 0,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: !enabled ? null : (frozen ? _resumeLive : _snapAndDetect),
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Icon(
+            frozen ? Icons.videocam_rounded : Icons.camera_alt_rounded,
+            color: enabled ? Colors.white : AppTheme.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            void toggle(VoidCallback change) {
+              setState(change);
+              setSheet(() {});
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                8,
+                0,
+                8,
+                12 + MediaQuery.paddingOf(ctx).bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Text(
+                      'Cài đặt cảnh báo',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      _lastInferAt == null
+                          ? 'Chưa có lần quét nào'
+                          : 'Lần quét gần nhất $_lastInferMs ms · khung $_framesProcessed',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    title: const Text('Nhận diện trên máy'),
+                    subtitle: const Text('YOLOv8x chạy ngay trên điện thoại'),
+                    value: _detectOn,
+                    activeTrackColor: AppTheme.primary,
+                    onChanged: _aiReady
+                        ? (v) => toggle(() {
+                              _detectOn = v;
+                              if (!v) _dets = const [];
+                            })
+                        : null,
+                  ),
+                  SwitchListTile.adaptive(
+                    title: const Text('Bật còi khi thấy lửa'),
+                    subtitle: const Text('Gửi lệnh bật còi và đèn gateway'),
+                    value: _autoTriggerGateway,
+                    activeTrackColor: AppTheme.danger,
+                    onChanged: (v) =>
+                        toggle(() => _autoTriggerGateway = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    title: const Text('Tắt còi sau 8 giây hết lửa'),
+                    value: _autoClearAfterCooldown,
+                    activeTrackColor: AppTheme.ok,
+                    onChanged: (v) =>
+                        toggle(() => _autoClearAfterCooldown = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    title: const Text('Báo cả khi thấy khói'),
+                    value: _triggerOnSmoke,
+                    activeTrackColor: AppTheme.warn,
+                    onChanged: (v) => toggle(() => _triggerOnSmoke = v),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
 
   Widget _buildViewport(bool isPhone, CameraController? cam, bool camReady) {
     if (_frozenJpeg != null) {
@@ -1208,6 +1277,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                 imageW: _frameW.toDouble(),
                 imageH: _frameH.toDouble(),
                 palette: _palette,
+                fit: BoxFit.contain,
               ),
             ),
         ],
@@ -1216,20 +1286,22 @@ class _FireCameraScreenState extends State<FireCameraScreen>
 
     if (isPhone) {
       if (camReady && cam != null) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            CameraPreview(cam),
-            if (_detectOn && _dets.isNotEmpty && _frameW > 0)
-              CustomPaint(
-                painter: _DetPainter(
-                  dets: _dets,
-                  imageW: _frameW.toDouble(),
-                  imageH: _frameH.toDouble(),
-                  palette: _palette,
-                ),
-              ),
-          ],
+        return CameraPreview(
+          cam,
+          child: _detectOn && _dets.isNotEmpty && _frameW > 0
+              ? IgnorePointer(
+                  child: CustomPaint(
+                    painter: _DetPainter(
+                      dets: _dets,
+                      imageW: _frameW.toDouble(),
+                      imageH: _frameH.toDouble(),
+                      palette: _palette,
+                      fit: BoxFit.cover,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                )
+              : const SizedBox.expand(),
         );
       }
       return Center(
@@ -1284,6 +1356,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                   imageW: _frameW.toDouble(),
                   imageH: _frameH.toDouble(),
                   palette: _palette,
+                  fit: BoxFit.contain,
                 ),
               ),
             ),
@@ -1295,28 +1368,10 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       child: Padding(
         padding: EdgeInsets.all(24),
         child: Text(
-          'Nhập link RTSP ở trên rồi nhấn "Phát"\n'
+          'Nhập link RTSP bên dưới rồi nhấn Phát.\n'
           'Ví dụ: rtsp://admin:123456@192.168.1.50:554/stream1',
           textAlign: TextAlign.center,
           style: TextStyle(color: AppTheme.textMuted, height: 1.45),
-        ),
-      ),
-    );
-  }
-
-  Widget _chip(String label, bool ok) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: (ok ? AppTheme.ok : AppTheme.danger).withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: ok ? AppTheme.ok : AppTheme.danger,
         ),
       ),
     );
@@ -1329,17 +1384,19 @@ class _DetPainter extends CustomPainter {
     required this.imageW,
     required this.imageH,
     required this.palette,
+    required this.fit,
   });
 
   final List<FireDetection> dets;
   final double imageW;
   final double imageH;
   final List<Color> palette;
+  final BoxFit fit;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (imageW <= 0 || imageH <= 0) return;
-    final fitted = applyBoxFit(BoxFit.contain, Size(imageW, imageH), size);
+    final fitted = applyBoxFit(fit, Size(imageW, imageH), size);
     final dest = Alignment.center.inscribe(fitted.destination, Offset.zero & size);
     final sx = dest.width / imageW;
     final sy = dest.height / imageH;
@@ -1384,6 +1441,7 @@ class _DetPainter extends CustomPainter {
   bool shouldRepaint(covariant _DetPainter oldDelegate) {
     return oldDelegate.dets != dets ||
         oldDelegate.imageW != imageW ||
-        oldDelegate.imageH != imageH;
+        oldDelegate.imageH != imageH ||
+        oldDelegate.fit != fit;
   }
 }
