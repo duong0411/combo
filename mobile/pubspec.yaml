@@ -1,7 +1,7 @@
 name: combo_app
 description: SafeGuard Combo — Giám sát LoRa sạt lở, lũ lụt, cháy nổ & Camera AI NCNN nhận diện lửa
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.4+5
 
 environment:
   sdk: ^3.13.7
