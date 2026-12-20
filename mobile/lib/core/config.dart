@@ -92,7 +92,7 @@ class AppConfig {
   static Future<void> setChipId(String id) async {
     final cleaned = id.trim();
     if (cleaned.isEmpty) {
-      throw ArgumentError('Chip ID không được để trống');
+      throw ArgumentError('Mã thiết bị không được để trống');
     }
     _chipId = cleaned;
     final p = await SharedPreferences.getInstance();
@@ -106,7 +106,7 @@ class AppConfig {
   }) async {
     final cleaned = wssUrl.trim();
     if (cleaned.isEmpty) {
-      throw ArgumentError('MQTT Broker URL không được để trống');
+      throw ArgumentError('Địa chỉ máy chủ không được để trống');
     }
     _mqttWss = cleaned;
     _mqttUser = username.trim();

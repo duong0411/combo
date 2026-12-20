@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/config.dart';
 import '../core/theme/app_theme.dart';
+import '../core/user_facing.dart';
 import '../services/auth_service.dart';
 import '../services/mqtt_service.dart';
 
@@ -19,7 +20,9 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
   late final TextEditingController _userCtrl;
   late final TextEditingController _passCtrl;
   bool _saving = false;
+  bool _advanced = false;
   String? _status;
+  bool _statusOk = true;
 
   @override
   void initState() {
@@ -42,7 +45,10 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
   Future<void> _saveAndReconnect() async {
     final chip = _chipCtrl.text.trim();
     if (chip.isEmpty) {
-      setState(() => _status = 'Chip ID không được để trống');
+      setState(() {
+        _statusOk = false;
+        _status = 'Mã thiết bị không được để trống';
+      });
       return;
     }
     setState(() {
@@ -56,12 +62,27 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
         username: _userCtrl.text,
         password: _passCtrl.text,
       );
-      if (mounted) {
-        await context.read<MqttService>().reconnect();
-        setState(() => _status = 'Đã lưu & kết nối lại MQTT cho chip "$chip"');
-      }
+      if (!mounted) return;
+      final mqtt = context.read<MqttService>();
+      await mqtt.reconnect();
+      if (!mounted) return;
+      final connected = mqtt.isConnected;
+      setState(() {
+        _statusOk = connected;
+        _status = connected
+            ? 'Đã lưu. Thiết bị đã kết nối.'
+            : 'Đã lưu, nhưng chưa kết nối được. Kiểm tra mạng rồi thử lại.';
+      });
     } catch (e) {
-      if (mounted) setState(() => _status = 'Lỗi: $e');
+      if (mounted) {
+        setState(() {
+          _statusOk = false;
+          _status = userFacingError(
+            e,
+            fallback: 'Không lưu được cài đặt. Vui lòng thử lại.',
+          );
+        });
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -75,7 +96,7 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Thiết bị & Tài khoản'),
+        title: const Text('Tài khoản'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
@@ -92,7 +113,7 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  '${user.email} · Chip: ${AppConfig.chipId}',
+                  user.email,
                   style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
                 ),
                 trailing: IconButton(
@@ -113,64 +134,72 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Cấu hình LoRa Gateway',
+                    'Thiết bị giám sát',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Nhập Chip ID khớp #define CHIP_ID trong Gateway.ino (mặc định: satlo).',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  Text(
+                    mqtt.isConnected
+                        ? 'Đang nhận số liệu từ thiết bị.'
+                        : 'Chưa kết nối. Kiểm tra mạng rồi lưu lại.',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textMuted,
+                      height: 1.35,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   TextField(
                     controller: _chipCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Chip ID',
+                      labelText: 'Mã thiết bị',
                       hintText: 'satlo',
-                      prefixIcon: Icon(Icons.memory_rounded),
+                      prefixIcon: Icon(Icons.sensors_rounded),
+                      helperText: 'Mã in trên thiết bị, mặc định satlo',
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _wssCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'MQTT WSS Broker',
-                      hintText: 'wss://mqtt.duynguyen.io.vn/mqtt',
-                      prefixIcon: Icon(Icons.hub_outlined),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => setState(() => _advanced = !_advanced),
+                    child: Text(
+                      _advanced
+                          ? 'Ẩn cài đặt kết nối'
+                          : 'Cài đặt kết nối nâng cao',
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _userCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'MQTT User (tùy chọn)',
-                          ),
-                        ),
+                  if (_advanced) ...[
+                    TextField(
+                      controller: _wssCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Địa chỉ máy chủ',
+                        hintText: 'wss://mqtt.duynguyen.io.vn/mqtt',
+                        prefixIcon: Icon(Icons.cloud_outlined),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _passCtrl,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'MQTT Pass',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_status != null) ...[
+                    ),
                     const SizedBox(height: 12),
+                    TextField(
+                      controller: _userCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Tên đăng nhập máy chủ (nếu có)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Mật khẩu máy chủ',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_status != null) ...[
+                    const SizedBox(height: 8),
                     Text(
                       _status!,
                       style: TextStyle(
                         fontSize: 13,
-                        color: _status!.startsWith('Lỗi')
-                            ? AppTheme.danger
-                            : AppTheme.ok,
+                        color: _statusOk ? AppTheme.ok : AppTheme.danger,
                       ),
                     ),
                   ],
@@ -178,36 +207,8 @@ class _ChipIdScreenState extends State<ChipIdScreen> {
                   ElevatedButton.icon(
                     onPressed: _saving ? null : _saveAndReconnect,
                     icon: const Icon(Icons.save_rounded),
-                    label: Text(_saving ? 'Đang lưu...' : 'Lưu & Kết nối lại'),
+                    label: Text(_saving ? 'Đang lưu...' : 'Lưu và kết nối'),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Topic MQTT đang theo dõi',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final t in AppConfig.allTopics(AppConfig.chipId))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '• $t',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                          color: AppTheme.textMuted,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),

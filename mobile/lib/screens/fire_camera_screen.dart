@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/alerts/combo_alert.dart';
 import '../core/theme/app_theme.dart';
+import '../core/user_facing.dart';
 import '../fire_ncnn/camera_rgba.dart';
 import '../fire_ncnn/fire_ncnn_ffi.dart';
 import '../fire_ncnn/jpeg_to_rgba.dart';
@@ -89,9 +90,6 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   Uint8List? _frozenJpeg;
   int _frameW = 0;
   int _frameH = 0;
-  int _framesProcessed = 0;
-  int _lastInferMs = 0;
-  DateTime? _lastInferAt;
   DateTime _lastStreamSample = DateTime.fromMillisecondsSinceEpoch(0);
 
   // 0 = smoke (vàng), 1 = fire (đỏ) — khớp YOLOv8n
@@ -198,7 +196,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _aiError = e.toString());
+      if (mounted) {
+        setState(() => _aiError = userFacingError(
+              e,
+              fallback: 'Không khởi động được nhận diện lửa.',
+            ));
+      }
     }
   }
 
@@ -303,7 +306,10 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       }
     } catch (e) {
       if (mounted && epoch == _camEpoch) {
-        setState(() => _camError = 'Lỗi camera điện thoại: $e');
+        setState(() => _camError = userFacingError(
+              e,
+              fallback: 'Không mở được camera. Kiểm tra quyền camera rồi thử lại.',
+            ));
       }
     } finally {
       _initializingCam = false;
@@ -333,7 +339,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       _streamingCam = true;
     } catch (e) {
       if (mounted) {
-        setState(() => _camError = 'Không đọc được stream camera: $e');
+        setState(() => _camError = 'Không đọc được hình từ camera. Thử lại.');
       }
     }
   }
@@ -388,14 +394,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       );
       if (frame == null) return;
 
-      final sw = Stopwatch()..start();
       final dets = FireNcnn.instance.detect(
         frame.bytes,
         frame.width,
         frame.height,
         conf: _conf,
       );
-      sw.stop();
 
       if (!mounted ||
           _frozenJpeg != null ||
@@ -405,17 +409,22 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       setState(() {
         _frameW = frame.width;
         _frameH = frame.height;
-        _framesProcessed++;
-        _lastInferMs = sw.elapsedMilliseconds;
-        _lastInferAt = DateTime.now();
         _dets = dets ?? const [];
-        _aiError = dets == null ? FireNcnn.instance.lastError : null;
+        _aiError = dets == null
+            ? (FireNcnn.instance.lastError ??
+                'Không nhận diện được khung hình này.')
+            : null;
       });
       if (dets != null) {
         _handleFireDetections(dets, immediate: false);
       }
     } catch (e) {
-      if (mounted) setState(() => _aiError = e.toString());
+      if (mounted) {
+        setState(() => _aiError = userFacingError(
+              e,
+              fallback: 'Không nhận diện được khung hình này.',
+            ));
+      }
     }
   }
 
@@ -439,7 +448,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       await cam.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _torchOn = next);
     } catch (e) {
-      if (mounted) setState(() => _camError = 'Đèn flash không khả dụng: $e');
+      if (mounted) setState(() => _camError = 'Đèn flash không khả dụng.');
     }
   }
 
@@ -474,7 +483,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
     _rtspErrSub = player.stream.error.listen((err) {
       if (!mounted || err.trim().isEmpty) return;
       setState(() {
-        _rtspError = 'RTSP lỗi: $err';
+        _rtspError = 'Không phát được camera mạng. Kiểm tra đường dẫn rồi thử lại.';
         _rtspConnecting = false;
       });
     });
@@ -486,12 +495,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
   Future<void> _connectRtsp() async {
     final url = _rtspUrlCtrl.text.trim();
     if (url.isEmpty) {
-      setState(() => _rtspError = 'Vui lòng nhập link RTSP (vd: rtsp://...)');
+      setState(() => _rtspError = 'Vui lòng nhập đường dẫn camera mạng');
       return;
     }
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme) {
-      setState(() => _rtspError = 'Link RTSP không hợp lệ');
+      setState(() => _rtspError = 'Đường dẫn camera mạng không hợp lệ');
       return;
     }
 
@@ -525,7 +534,10 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       if (mounted) {
         setState(() {
           _rtspConnecting = false;
-          _rtspError = 'Không mở được RTSP: $e';
+          _rtspError = userFacingError(
+            e,
+            fallback: 'Không mở được camera mạng. Kiểm tra đường dẫn rồi thử lại.',
+          );
         });
       }
     }
@@ -601,14 +613,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       }
       if (frame == null) return;
 
-      final sw = Stopwatch()..start();
       final dets = FireNcnn.instance.detect(
         frame.bytes,
         frame.width,
         frame.height,
         conf: _conf,
       );
-      sw.stop();
 
       if (!mounted || _frozenJpeg != null || _source != _VideoSource.rtsp) {
         return;
@@ -616,17 +626,22 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       setState(() {
         _frameW = frame!.width;
         _frameH = frame.height;
-        _framesProcessed++;
-        _lastInferMs = sw.elapsedMilliseconds;
-        _lastInferAt = DateTime.now();
         _dets = dets ?? const [];
-        _aiError = dets == null ? FireNcnn.instance.lastError : null;
+        _aiError = dets == null
+            ? (FireNcnn.instance.lastError ??
+                'Không nhận diện được khung hình này.')
+            : null;
       });
       if (dets != null) {
         _handleFireDetections(dets, immediate: false);
       }
     } catch (e) {
-      if (mounted) setState(() => _aiError = e.toString());
+      if (mounted) {
+        setState(() => _aiError = userFacingError(
+              e,
+              fallback: 'Không nhận diện được khung hình này.',
+            ));
+      }
     } finally {
       _processing = false;
     }
@@ -718,7 +733,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       }
 
       if (jpegBytes == null) {
-        if (mounted) setState(() => _aiError = 'Không chụp được frame hiện tại');
+        if (mounted) setState(() => _aiError = 'Không chụp được hình hiện tại');
         return;
       }
       final decoded = jpegToRgba(jpegBytes, maxSide: 640);
@@ -728,21 +743,18 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       }
 
       List<FireDetection> dets = const [];
-      var inferMs = 0;
       if (_aiReady) {
-        final sw = Stopwatch()..start();
         final res = FireNcnn.instance.detect(
           decoded.rgba,
           decoded.width,
           decoded.height,
           conf: _conf,
         );
-        sw.stop();
-        inferMs = sw.elapsedMilliseconds;
         if (res != null) {
           dets = res;
         } else if (mounted) {
-          setState(() => _aiError = FireNcnn.instance.lastError);
+          setState(() => _aiError = FireNcnn.instance.lastError ??
+              'Không nhận diện được ảnh vừa chụp.');
         }
       }
 
@@ -751,9 +763,6 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         _frozenJpeg = jpegBytes;
         _frameW = decoded.width;
         _frameH = decoded.height;
-        _framesProcessed++;
-        _lastInferMs = inferMs;
-        _lastInferAt = DateTime.now();
         _dets = dets;
         _aiError = null;
       });
@@ -761,7 +770,12 @@ class _FireCameraScreenState extends State<FireCameraScreen>
         _handleFireDetections(dets, immediate: true);
       }
     } catch (e) {
-      if (mounted) setState(() => _aiError = 'Chụp ảnh lỗi: $e');
+      if (mounted) {
+        setState(() => _aiError = userFacingError(
+              e,
+              fallback: 'Không chụp được ảnh. Vui lòng thử lại.',
+            ));
+      }
     } finally {
       _processing = false;
     }
@@ -1040,7 +1054,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                         textInputAction: TextInputAction.go,
                         onSubmitted: (_) => _connectRtsp(),
                         decoration: const InputDecoration(
-                          labelText: 'Link RTSP',
+                          labelText: 'Đường dẫn camera mạng',
                           hintText: 'rtsp://192.168.1.50:554/stream',
                           isDense: true,
                         ),
@@ -1060,7 +1074,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FilterChip(
-                    label: const Text('Ưu tiên TCP'),
+                    label: const Text('Kết nối ổn định'),
                     selected: _rtspTcp,
                     onSelected: (v) async {
                       setState(() => _rtspTcp = v);
@@ -1111,7 +1125,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       child: Row(
         children: [
           _sourceChip(_VideoSource.phoneCamera, 'Điện thoại'),
-          _sourceChip(_VideoSource.rtsp, 'RTSP'),
+          _sourceChip(_VideoSource.rtsp, 'Camera mạng'),
         ],
       ),
     );
@@ -1205,21 +1219,9 @@ class _FireCameraScreenState extends State<FireCameraScreen>
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      _lastInferAt == null
-                          ? 'Chưa có lần quét nào'
-                          : 'Lần quét gần nhất $_lastInferMs ms · khung $_framesProcessed',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.textMuted,
-                      ),
-                    ),
-                  ),
                   SwitchListTile.adaptive(
-                    title: const Text('Nhận diện trên máy'),
-                    subtitle: const Text('YOLOv8n chạy ngay trên điện thoại'),
+                    title: const Text('Nhận diện lửa'),
+                    subtitle: const Text('Phân tích hình ảnh ngay trên điện thoại'),
                     value: _detectOn,
                     activeTrackColor: AppTheme.primary,
                     onChanged: _aiReady
@@ -1368,8 +1370,7 @@ class _FireCameraScreenState extends State<FireCameraScreen>
       child: Padding(
         padding: EdgeInsets.all(24),
         child: Text(
-          'Nhập link RTSP bên dưới rồi nhấn Phát.\n'
-          'Ví dụ: rtsp://admin:123456@192.168.1.50:554/stream1',
+          'Nhập đường dẫn camera mạng bên dưới rồi nhấn Phát.',
           textAlign: TextAlign.center,
           style: TextStyle(color: AppTheme.textMuted, height: 1.45),
         ),

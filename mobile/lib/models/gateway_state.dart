@@ -112,37 +112,41 @@ class GatewayState {
   }
 
   String get alertHeadline {
-    if (camfireAlert) return 'CAMERA AI: PHÁT HIỆN LỬA!';
-    if (flame || fire) return 'CẢNH BÁO CHÁY / KHÓI!';
-    if (slide) return 'CẢNH BÁO SẠT LỞ ĐẤT!';
-    if (flood) return 'CẢNH BÁO LŨ LỤT!';
+    if (camfireAlert) return 'Camera phát hiện lửa';
+    if (flame || fire) return 'Cảnh báo cháy hoặc khói';
+    if (slide) return 'Cảnh báo sạt lở';
+    if (flood) return 'Cảnh báo ngập lụt';
     switch (alertLevel) {
       case ComboAlertLevel.danger:
-        return 'NGUY HIỂM KHẨN CẤP';
+        return 'Nguy hiểm';
       case ComboAlertLevel.warn:
-        return 'CẢNH BÁO SỚM';
+        return 'Cảnh báo sớm';
       case ComboAlertLevel.offline:
-        return mqttConnected ? 'CHỜ GATEWAY ($chipId)' : 'MẤT KẾT NỐI MQTT';
+        return mqttConnected ? 'Đang chờ thiết bị' : 'Mất kết nối';
       case ComboAlertLevel.ok:
-        return 'AN TOÀN';
+        return 'Khu vực an toàn';
     }
   }
 
   String get alertSubtitle {
     final reasons = <String>[];
-    if (camfireAlert) reasons.add('Camera AI kích hoạt còi & LED (Camfire=1)');
-    if (flame) reasons.add('Cảm biến lửa IR kích hoạt');
-    if (fire) reasons.add('Khói / cháy MQ-2 (raw $smokeRaw)');
-    if (slide) reasons.add('Sạt lở (nghiêng ${tiltDeg.toStringAsFixed(1)}°)');
-    if (flood) reasons.add('Lũ lụt (mực nước ${distCm.toStringAsFixed(1)} cm)');
+    if (camfireAlert) reasons.add('Còi và đèn cảnh báo đang bật');
+    if (flame) reasons.add('Cảm biến lửa đã kích hoạt');
+    if (fire) reasons.add('Phát hiện khói hoặc cháy');
+    if (slide) {
+      reasons.add('Đất đang sạt, nghiêng ${tiltDeg.toStringAsFixed(1)}°');
+    }
+    if (flood) {
+      reasons.add('Đang ngập, mực nước ${distCm.toStringAsFixed(1)} cm');
+    }
     if (heavyRain) reasons.add('Mưa lớn ($rainPct%)');
     if (reasons.isNotEmpty) return reasons.join(' · ');
     if (alertLevel == ComboAlertLevel.offline) {
       return mqttConnected
-          ? 'Đang đợi gói tin LoRa từ chip "$chipId"'
-          : 'Đang kết nối lại broker MQTT WSS...';
+          ? 'Chưa nhận được số liệu từ thiết bị. Kéo xuống để thử lại.'
+          : 'Mất kết nối với thiết bị. Kiểm tra mạng rồi thử lại.';
     }
-    return 'Nghiêng ${tiltDeg.toStringAsFixed(1)}° · Mưa $rainPct% · Khoảng cách ${distCm.toStringAsFixed(1)} cm';
+    return 'Nghiêng ${tiltDeg.toStringAsFixed(1)}° · Mưa $rainPct% · Mực nước ${distCm.toStringAsFixed(1)} cm';
   }
 
   GatewayState copyWith({

@@ -54,9 +54,9 @@ class DashboardScreen extends StatelessWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             Text(
-              st.packets == 0
-                  ? '${st.chipId} · chưa có gói tin'
-                  : '${st.chipId} · gói #${st.packets}',
+              st.hasData
+                  ? 'Thiết bị ${st.chipId}'
+                  : 'Thiết bị ${st.chipId} · chưa có số liệu',
               style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
             ),
           ],
@@ -104,7 +104,7 @@ class DashboardScreen extends StatelessWidget {
             const SizedBox(height: 18),
             _NodeCard(
               title: 'Sạt lở và cháy',
-              hint: 'Node 1',
+              hint: 'Cảm biến hiện trường',
               online: st.slideOnline && !st.isStale,
               waiting: !known,
               items: [
@@ -128,19 +128,16 @@ class DashboardScreen extends StatelessWidget {
                 ),
                 _Metric(
                   label: 'Khói',
-                  value: !known ? '—' : '${st.smokeRaw} · mức ${st.fireLv}',
+                  value: !known ? '—' : (st.fire ? 'Có khói' : 'Bình thường'),
                   alert: st.fire,
                   icon: Icons.cloud_outlined,
                 ),
               ],
-              footer: known
-                  ? 'Gia tốc ${st.ax.toStringAsFixed(2)}  ${st.ay.toStringAsFixed(2)}  ${st.az.toStringAsFixed(2)} m/s² · tin cậy cháy ${st.fireConf}%'
-                  : null,
             ),
             const SizedBox(height: 12),
             _NodeCard(
               title: 'Mưa và ngập',
-              hint: 'Node 2',
+              hint: 'Cảm biến hiện trường',
               online: st.floodOnline && !st.isStale,
               waiting: !known,
               items: [
@@ -167,8 +164,6 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            _LogCard(entries: st.alertHistory, timeFmt: timeFmt),
           ],
         ),
       ),
@@ -203,7 +198,7 @@ class _MqttPill extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                connected ? 'MQTT' : 'Mất MQTT',
+                connected ? 'Đã kết nối' : 'Mất kết nối',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -430,7 +425,7 @@ class _SirenCard extends StatelessWidget {
           if (!enabled) ...[
             const SizedBox(height: 8),
             const Text(
-              'Cần kết nối MQTT để bật hoặc tắt còi.',
+              'Cần kết nối thiết bị để bật hoặc tắt còi.',
               style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
             ),
           ],
@@ -463,7 +458,6 @@ class _NodeCard extends StatelessWidget {
     required this.online,
     required this.waiting,
     required this.items,
-    this.footer,
   });
 
   final String title;
@@ -471,7 +465,6 @@ class _NodeCard extends StatelessWidget {
   final bool online;
   final bool waiting;
   final List<_Metric> items;
-  final String? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -521,7 +514,7 @@ class _NodeCard extends StatelessWidget {
             Text(
               waiting
                   ? 'Chưa có số liệu. Gạch ngang không có nghĩa là an toàn.'
-                  : 'Node đang offline. Số bên dưới là lần nhận gần nhất.',
+                  : 'Cảm biến mất tín hiệu. Số bên dưới là lần nhận gần nhất.',
               style: const TextStyle(
                 fontSize: 12,
                 color: AppTheme.textMuted,
@@ -546,13 +539,6 @@ class _NodeCard extends StatelessWidget {
               );
             },
           ),
-          if (footer != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              footer!,
-              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
-          ],
         ],
       ),
     );
@@ -574,7 +560,7 @@ class _Presence extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        online ? 'Online' : 'Offline',
+        online ? 'Đang gửi' : 'Mất tín hiệu',
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
@@ -632,75 +618,3 @@ class _MetricTile extends StatelessWidget {
   }
 }
 
-class _LogCard extends StatelessWidget {
-  const _LogCard({required this.entries, required this.timeFmt});
-
-  final List<AlertLogEntry> entries;
-  final DateFormat timeFmt;
-
-  @override
-  Widget build(BuildContext context) {
-    final shown = entries.take(8).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Nhật ký',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        if (shown.isEmpty)
-          const Text(
-            'Chưa có cảnh báo.',
-            style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
-          )
-        else
-          for (final e in shown)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 62,
-                    child: Text(
-                      timeFmt.format(e.time),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.textMuted,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.title,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: e.level == ComboAlertLevel.danger
-                                ? AppTheme.danger
-                                : AppTheme.textPrimary,
-                          ),
-                        ),
-                        if (e.detail.isNotEmpty)
-                          Text(
-                            e.detail,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textMuted,
-                              height: 1.3,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-      ],
-    );
-  }
-}

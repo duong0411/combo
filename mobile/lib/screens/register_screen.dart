@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/config.dart';
 import '../core/theme/app_theme.dart';
+import '../core/user_facing.dart';
 import '../services/auth_service.dart';
 import '../widgets/auth_scaffold.dart';
 
@@ -52,7 +53,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = userFacingError(
+            e,
+            fallback: 'Không tạo được tài khoản. Vui lòng thử lại.',
+          );
         });
       }
     } finally {
@@ -64,8 +68,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     return AuthScaffold(
       title: 'Đăng ký tài khoản',
-      subtitle: 'Tạo tài khoản và gán Chip ID Gateway LoRa (mặc định: satlo)',
-      onApiEdited: () => setState(() {}),
+      subtitle: 'Tạo tài khoản và nhập mã thiết bị giám sát',
       child: Form(
         key: _formKey,
         child: Column(
@@ -104,12 +107,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
             TextFormField(
               controller: _chipCtrl,
               decoration: const InputDecoration(
-                labelText: 'Chip ID thiết bị (Gateway.ino)',
-                prefixIcon: Icon(Icons.memory_rounded),
-                helperText: 'Mặc định "satlo" khớp #define CHIP_ID trong Gateway.ino',
+                labelText: 'Mã thiết bị',
+                prefixIcon: Icon(Icons.sensors_rounded),
+                helperText: 'Mã in trên thiết bị, mặc định satlo',
               ),
               validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Nhập Chip ID' : null,
+                  (v == null || v.trim().isEmpty) ? 'Nhập mã thiết bị' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(

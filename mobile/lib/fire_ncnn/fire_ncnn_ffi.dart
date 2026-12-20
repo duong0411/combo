@@ -76,8 +76,7 @@ class FireNcnn {
       _inputSize = _lib!
           .lookupFunction<_InputSizeNative, _InputSizeDart>('fire_ncnn_input_size');
     } catch (e) {
-      lastError =
-          'Không mở được fire_ncnn ($e). Cần build APK/IPA có native plugin.';
+      lastError = 'Không khởi động được nhận diện lửa trên máy này.';
       throw StateError(lastError!);
     }
 
@@ -89,12 +88,14 @@ class FireNcnn {
     try {
       final code = _init!(a, b);
       if (code != 0) {
-        lastError = 'fire_ncnn_init failed: $code';
+        lastError = 'Không nạp được mô hình nhận diện lửa.';
         throw StateError(lastError!);
       }
       ready = true;
       lastError = null;
-      debugPrint('[FireNcnn] ready input=${_inputSize?.call()}');
+      if (kDebugMode) {
+        debugPrint('[FireNcnn] ready input=${_inputSize?.call()}');
+      }
     } finally {
       calloc.free(a);
       calloc.free(b);
@@ -140,7 +141,7 @@ class FireNcnn {
       img.asTypedList(rgba.length).setAll(0, rgba);
       final n = _detect!(img, width, height, out, maxDets, conf);
       if (n < 0) {
-        lastError = 'detect error $n';
+        lastError = 'Không nhận diện được khung hình này.';
         return null;
       }
       final list = <FireDetection>[];

@@ -89,13 +89,15 @@ RgbaFrame? cameraImageToRgba(
         mirrorHorizontal,
       );
     } else {
-      debugPrint(
-        '[camera_rgba] unsupported format: $format planes=${image.planes.length}',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[camera_rgba] unsupported format: $format planes=${image.planes.length}',
+        );
+      }
       return null;
     }
   } catch (e) {
-    debugPrint('[camera_rgba] convert failed: $e');
+    if (kDebugMode) debugPrint('[camera_rgba] convert failed: $e');
     return null;
   }
 

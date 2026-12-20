@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/user_facing.dart';
 import '../services/auth_service.dart';
 import '../widgets/auth_scaffold.dart';
 import 'forgot_password_screen.dart';
@@ -43,7 +44,10 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = userFacingError(
+            e,
+            fallback: 'Không đăng nhập được. Kiểm tra thông tin rồi thử lại.',
+          );
         });
       }
     } finally {
@@ -56,8 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return AuthScaffold(
       title: 'Đăng nhập',
       subtitle:
-          'Giám sát cảnh báo sạt lở, lũ lụt, cháy nổ & kích hoạt còi/LED qua Camera AI',
-      onApiEdited: () => setState(() {}),
+          'Theo dõi sạt lở, ngập lụt, cháy và điều khiển còi cảnh báo',
       child: Form(
         key: _formKey,
         child: Column(
