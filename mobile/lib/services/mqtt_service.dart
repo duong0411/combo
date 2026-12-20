@@ -94,8 +94,8 @@ class MqttService extends ChangeNotifier {
       _error = null;
       _state = _state.copyWith(mqttConnected: true, chipId: AppConfig.chipId);
     } catch (e) {
-      _error = 'Lỗi kết nối MQTT: $e';
-      if (kDebugMode) debugPrint(_error);
+      _error = 'Không kết nối được thiết bị. Kiểm tra mạng rồi thử lại.';
+      if (kDebugMode) debugPrint('MQTT connect failed: $e');
       try {
         client.disconnect();
       } catch (_) {}

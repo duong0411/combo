@@ -205,7 +205,7 @@ class AuthService extends ChangeNotifier {
   Future<void> updateChipId(String chipId) async {
     final cleaned = chipId.trim();
     if (cleaned.isEmpty) {
-      throw Exception('Chip ID không được để trống');
+      throw Exception('Mã thiết bị không được để trống');
     }
     await AppConfig.setChipId(cleaned);
     if (_user != null) {

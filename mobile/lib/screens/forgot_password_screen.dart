@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/user_facing.dart';
 import '../services/auth_service.dart';
 import '../widgets/auth_scaffold.dart';
 
@@ -44,12 +45,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       setState(() {
         _step2 = true;
         _requiresOtp = res.requiresOtp;
-        _info = res.devResetCode != null
-            ? '${res.message} (Mã OTP: ${res.devResetCode})'
-            : res.message;
+        _info = res.message;
       });
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = userFacingError(
+            e,
+            fallback: 'Không gửi được mã xác nhận. Vui lòng thử lại.',
+          ));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -77,7 +79,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         Navigator.pop(context);
       }
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = userFacingError(
+            e,
+            fallback: 'Không đặt lại được mật khẩu. Vui lòng thử lại.',
+          ));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -116,7 +121,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               controller: _newPassCtrl,
               obscureText: true,
               decoration: const InputDecoration(
-                labelText: 'Mật khẩu mới (>= 6 ký tự)',
+                labelText: 'Mật khẩu mới (tối thiểu 6 ký tự)',
                 prefixIcon: Icon(Icons.lock_reset_rounded),
               ),
             ),

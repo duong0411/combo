@@ -36,7 +36,7 @@ class ComboAlert {
         _channelId,
         _channelName,
         description:
-            'Cảnh báo phát hiện lửa AI NCNN, cháy, sạt lở đất và lũ lụt từ LoRa Gateway',
+            'Cảnh báo cháy, sạt lở đất và lũ lụt',
         importance: Importance.max,
         playSound: true,
         enableVibration: true,
@@ -94,8 +94,8 @@ class ComboAlert {
 
     await showNotification(
       id: id,
-      title: 'Cảnh báo: ${state.alertHeadline}',
-      body: '${state.chipId}: ${state.alertSubtitle}',
+      title: state.alertHeadline,
+      body: state.alertSubtitle,
     );
   }
 
@@ -115,7 +115,7 @@ class ComboAlert {
             _channelId,
             _channelName,
             channelDescription:
-                'Cảnh báo phát hiện lửa AI NCNN, cháy, sạt lở đất và lũ lụt',
+                'Cảnh báo cháy, sạt lở đất và lũ lụt',
             importance: Importance.max,
             priority: Priority.high,
             category: AndroidNotificationCategory.alarm,

@@ -55,12 +55,12 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.local_fire_department_outlined),
             selectedIcon: Icon(Icons.local_fire_department_rounded),
-            label: 'Camera AI Lửa',
+            label: 'Camera lửa',
           ),
           NavigationDestination(
             icon: Icon(Icons.memory_outlined),
             selectedIcon: Icon(Icons.memory_rounded),
-            label: 'Thiết bị',
+            label: 'Tài khoản',
           ),
         ],
       ),
